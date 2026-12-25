@@ -78,8 +78,37 @@ def get_html(url: str) -> str:
         html_request = requests.get(url, headers={"User-Agent": "ForggyCrawler/1.0"})
         if not html_request.ok:
             raise RuntimeError("Error code was returned")
-        if html_request.headers["Content-Type"] != "text/html":
+        if "text/html" not in html_request.headers.get("Content-Type", "").lower():
             raise RuntimeError("Content type was not html")
         return html_request.text
     except Exception as e:
         raise RuntimeError(f"Error: {e}") from e
+
+def crawl_page(base_url: str, current_url: str | None = None, page_data: dict[str, PageData] | None = None) -> dict[str, PageData]:
+    if current_url is None:
+        current_url = base_url
+
+    if page_data is None:
+        page_data = {}
+
+    if urlsplit(base_url).netloc != urlsplit(current_url).netloc:
+        return page_data
+
+    if normalize_url(current_url) in page_data:
+        return page_data
+
+    print(current_url)
+
+    try:
+        html = get_html(current_url)
+    except Exception as e:
+        print(f"Error: {e}")
+
+    result = extract_page_data(html, current_url)
+    page_data[normalize_url(current_url)] = result
+
+    for link in result["outgoing_links"]:
+        crawl_page(base_url, link, page_data)
+
+    return page_data
+
