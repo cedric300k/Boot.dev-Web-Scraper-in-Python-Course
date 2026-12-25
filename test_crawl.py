@@ -1,5 +1,5 @@
 import unittest
-from crawl import normalize_url
+from crawl import normalize_url, get_heading_from_html, get_first_paragraph_from_html
 
 
 class TestCrawl(unittest.TestCase):
@@ -63,6 +63,99 @@ class TestCrawl(unittest.TestCase):
         expected = "www.boot.dev/blog/"
         self.assertEqual(actual, expected)
 
+    def test_h1_heading(self):
+        html = "<html><body><h1>Hello World</h1></body></html>"
+        actual = get_heading_from_html(html)
+        expected = "Hello World"
+        self.assertEqual(actual, expected)
+
+    def test_h2_heading(self):
+        html = "<html><body><h2>Hello World</h2></body></html>"
+        actual = get_heading_from_html(html)
+        expected = "Hello World"
+        self.assertEqual(actual, expected)
+
+    def test_h1_takes_priority_over_h2(self):
+        html = "<html><body><h1>First Heading</h1><h2>Second Heading</h2></body></html>"
+        actual = get_heading_from_html(html)
+        expected = "First Heading"
+        self.assertEqual(actual, expected)
+
+    def test_no_heading(self):
+        html = "<html><body><p>Hello World</p></body></html>"
+        actual = get_heading_from_html(html)
+        expected = ""
+        self.assertEqual(actual, expected)
+
+    def test_empty_html(self):
+        html = ""
+        actual = get_heading_from_html(html)
+        expected = ""
+        self.assertEqual(actual, expected)
+
+    def test_empty_h1_falls_back_to_h2(self):
+        html = "<html><body><h1></h1><h2>Fallback Heading</h2></body></html>"
+        actual = get_heading_from_html(html)
+        expected = "Fallback Heading"
+        self.assertEqual(actual, expected)
+
+    def test_heading_with_nested_tags(self):
+        html = "<html><body><h1>Hello <strong>World</strong></h1></body></html>"
+        actual = get_heading_from_html(html)
+        expected = "Hello World"
+        self.assertEqual(actual, expected)
+        
+    def test_first_paragraph(self):
+        html = "<html><body><p>First paragraph</p><p>Second paragraph</p></body></html>"
+        actual = get_first_paragraph_from_html(html)
+        expected = "First paragraph"
+        self.assertEqual(actual, expected)
+
+    def test_no_paragraph(self):
+        html = "<html><body><h1>Hello World</h1></body></html>"
+        actual = get_first_paragraph_from_html(html)
+        expected = ""
+        self.assertEqual(actual, expected)
+
+    def test_empty_html(self):
+        html = ""
+        actual = get_first_paragraph_from_html(html)
+        expected = ""
+        self.assertEqual(actual, expected)
+
+    def test_paragraph_inside_main(self):
+        html = """
+        <html>
+            <body>
+                <p>Outside main</p>
+                <main>
+                    <p>Inside main</p>
+                </main>
+            </body>
+        </html>
+        """
+        actual = get_first_paragraph_from_html(html)
+        expected = "Inside main"
+        self.assertEqual(actual, expected)
+
+    def test_fallback_without_main(self):
+        html = """
+        <html>
+            <body>
+                <p>First paragraph</p>
+                <p>Second paragraph</p>
+            </body>
+        </html>
+        """
+        actual = get_first_paragraph_from_html(html)
+        expected = "First paragraph"
+        self.assertEqual(actual, expected)
+
+    def test_paragraph_with_nested_tags(self):
+        html = "<main><p>Hello <strong>World</strong></p></main>"
+        actual = get_first_paragraph_from_html(html)
+        expected = "Hello World"
+        self.assertEqual(actual, expected)
 
 if __name__ == "__main__":
     unittest.main()
