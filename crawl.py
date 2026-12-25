@@ -1,4 +1,4 @@
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urljoin
 from bs4 import BeautifulSoup, Tag
 
 def normalize_url(input_url: str) -> str:
@@ -32,3 +32,25 @@ def get_first_paragraph_from_html(html: str) -> str:
             return p.get_text(" ", strip=True)
         else:
             return ""
+
+def get_urls_from_html(html: str, base_url: str) -> list[str]:
+    urls = []
+    soup = BeautifulSoup(html, "html.parser")
+    a_list = soup.find_all("a")
+    for a in a_list:
+        href = a.get("href")
+        if href:
+            url = urljoin(base_url, href)
+            urls.append(url)
+    return urls
+
+def get_images_from_html(html: str, base_url: str) -> list[str]:
+    images = []
+    soup = BeautifulSoup(html, "html.parser")
+    image_list = soup.find_all("img")
+    for image in image_list:
+        src = image.get("src")
+        if src:
+            image_url = urljoin(base_url, src)
+            images.append(image_url)
+    return images
