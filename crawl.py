@@ -1,6 +1,7 @@
 from urllib.parse import urlsplit, urljoin
 from bs4 import BeautifulSoup, Tag
 from typing import TypedDict
+import requests
 
 def normalize_url(input_url: str) -> str:
     split_result = urlsplit(input_url)
@@ -71,3 +72,14 @@ def extract_page_data(html: str, page_url: str) -> PageData:
         "outgoing_links": get_urls_from_html(html, page_url),
         "image_urls": get_images_from_html(html, page_url)
     }
+
+def get_html(url: str) -> str:
+    try:
+        html_request = requests.get(url, headers={"User-Agent": "ForggyCrawler/1.0"})
+        if not html_request.ok:
+            raise RuntimeError("Error code was returned")
+        if html_request.headers["Content-Type"] != "text/html":
+            raise RuntimeError("Content type was not html")
+        return html_request.text
+    except Exception as e:
+        raise RuntimeError(f"Error: {e}") from e
