@@ -1,7 +1,8 @@
 from urllib.parse import urlsplit, urljoin
 from bs4 import BeautifulSoup, Tag
 from typing import TypedDict
-import requests
+import asyncio
+import aiohttp
 
 def normalize_url(input_url: str) -> str:
     split_result = urlsplit(input_url)
@@ -73,42 +74,115 @@ def extract_page_data(html: str, page_url: str) -> PageData:
         "image_urls": get_images_from_html(html, page_url)
     }
 
-def get_html(url: str) -> str:
-    try:
-        html_request = requests.get(url, headers={"User-Agent": "ForggyCrawler/1.0"})
-        if not html_request.ok:
-            raise RuntimeError("Error code was returned")
-        if "text/html" not in html_request.headers.get("Content-Type", "").lower():
-            raise RuntimeError("Content type was not html")
-        return html_request.text
-    except Exception as e:
-        raise RuntimeError(f"Error: {e}") from e
+class AsyncCrawler:
+    def __init__(self, base_url: str, max_concurrency: int = 10, max_pages: int = 10):
+        self.base_url = base_url
+        self.base_domain = urlsplit(base_url).netloc
+        self.page_data: dict[str, PageData] = {}
+        self.visited: set[str] = set()
+        self.lock = asyncio.Lock()
+        self.max_concurrency = max_concurrency
+        self.semaphore = asyncio.Semaphore(max_concurrency)
+        self.session: aiohttp.ClientSession | None = None
+        self.max_pages = max_pages
+        self.should_stop = False
+        self.all_tasks: set[asyncio.Task] = set()
 
-def crawl_page(base_url: str, current_url: str | None = None, page_data: dict[str, PageData] | None = None) -> dict[str, PageData]:
-    if current_url is None:
-        current_url = base_url
+    async def __aenter__(self):
+        self.session = aiohttp.ClientSession()
+        return self
 
-    if page_data is None:
-        page_data = {}
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        if self.session:
+            await self.session.close()
 
-    if urlsplit(base_url).netloc != urlsplit(current_url).netloc:
-        return page_data
+    async def add_page_visit(self, normalized_url: str) -> bool:
+        async with self.lock:
+            if self.should_stop:
+                return False
 
-    if normalize_url(current_url) in page_data:
-        return page_data
+            if normalized_url in self.visited:
+                return False
 
-    print(current_url)
+            if len(self.visited) >= self.max_pages:
+                self.should_stop = True
+                print("Reached maximum number of pages to crawl.")
+                return False
 
-    try:
-        html = get_html(current_url)
-    except Exception as e:
-        print(f"Error: {e}")
+            self.visited.add(normalized_url)
+            return True
 
-    result = extract_page_data(html, current_url)
-    page_data[normalize_url(current_url)] = result
+    async def get_html(self, url: str) -> str:
+        if self.session is None:
+            raise RuntimeError("ClientSession is not initialized")
 
-    for link in result["outgoing_links"]:
-        crawl_page(base_url, link, page_data)
+        try:
+            async with self.session.get(
+                url, headers={"User-Agent": "ForggyCrawler/1.0"}
+            ) as response:
+                if not response.ok:
+                    raise RuntimeError(f"Error status code: {response.status}")
 
-    return page_data
+                content_type = response.headers.get("Content-Type", "")
+                if "text/html" not in content_type:
+                    raise RuntimeError("Content type was not html")
 
+                return await response.text()
+        except Exception as e:
+            raise RuntimeError(f"Error: {e}") from e
+
+    async def crawl_page(self, current_url: str | None = None) -> None:
+        if self.should_stop:
+            return
+
+        if current_url is None:
+            current_url = self.base_url
+
+        if urlsplit(current_url).netloc != self.base_domain:
+            return
+
+        normalized_url = normalize_url(current_url)
+
+        is_new = await self.add_page_visit(normalized_url)
+        if not is_new:
+            return
+
+        async with self.semaphore:
+            print(f"Crawling: {current_url}")
+
+            try:
+                html = await self.get_html(current_url)
+            except Exception as e:
+                print(f"Failed to crawl {current_url}: {e}")
+                return
+
+            result = extract_page_data(html, current_url)
+
+            async with self.lock:
+                self.page_data[normalized_url] = result
+
+        if self.should_stop:
+            return
+
+        tasks = []
+        for link in result["outgoing_links"]:
+            task = asyncio.create_task(self.crawl_page(link))
+            tasks.append(task)
+            self.all_tasks.add(task)
+
+        try:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        finally:
+            for task in tasks:
+                self.all_tasks.discard(task)
+
+    async def crawl(self) -> dict[str, PageData]:
+        await self.crawl_page(self.base_url)
+        return self.page_data
+
+
+async def crawl_site_async(
+    base_url: str, max_concurrency: int = 10, max_pages: int = 10
+) -> dict[str, PageData]:
+    async with AsyncCrawler(base_url, max_concurrency, max_pages) as crawler:
+        return await crawler.crawl()
