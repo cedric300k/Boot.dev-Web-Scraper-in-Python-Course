@@ -1,7 +1,7 @@
 import asyncio
 import sys
 from crawl import crawl_site_async
-
+from json_report import write_json_report
 
 async def main():
     if len(sys.argv) < 2:
@@ -19,14 +19,7 @@ async def main():
 
     page_data = await crawl_site_async(base_url, max_concurrency, max_pages)
 
-    print(f"\nFound {len(page_data)} pages:")
-    for data in page_data.values():
-        print(f"\nURL: {data['url']}")
-        print(f"Heading: {data['heading']}")
-        print(f"First paragraph: {data['first_paragraph']}")
-        print(f"Outgoing links: {len(data['outgoing_links'])}")
-        print(f"Images: {len(data['image_urls'])}")
-
+    write_json_report(page_data)
 
 if __name__ == "__main__":
     asyncio.run(main())
